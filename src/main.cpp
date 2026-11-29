@@ -128,3 +128,30 @@ int main(int argc, char** argv) {
         else if (a == "--gcore") wo.gcore = true;
         else if (a == "--out") wo.out_dir = arg_value(i, argc, argv);
         else if (a == "--cooldown") wo.cooldown = std::chrono::seconds(number(arg_value(i, argc, argv)));
+        else if (a == "--watch-once") wo.once = true;
+        else if (a == "-h" || a == "--help") { usage(); return 0; }
+        else if (!a.empty() && a[0] != '-') pid = static_cast<pid_t>(number(a));
+        else { std::fprintf(stderr, "knot: unknown option %s\n", a.c_str()); usage(); return 4; }
+    }
+
+    if (mode == "watch" && !core_path.empty()) {
+        std::fputs("knot: watch needs a live process, not a core file\n", stderr);
+        return 4;
+    }
+
+    try {
+        std::unique_ptr<Source> src;
+        if (!core_path.empty()) {
+            src = std::make_unique<CoreFile>(core_path);
+        } else {
+            if (pid <= 0) { usage(); return 4; }
+            const AccessReport access = check_access(pid);
+            if (!access.can_read_syscalls) { std::fprintf(stderr, "knot: %s\n", access.explanation.c_str()); return 4; }
+            src = std::make_unique<LiveProcess>(pid);
+        }
+
+        // Tier 2 is optional at BUILD time: without libdw, --stacks degrades to a note.
+        std::unique_ptr<StackProvider> stacks;
+        if (want_stacks) {
+#ifdef KNOT_TIER2
+            try {
