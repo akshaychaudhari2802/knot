@@ -101,3 +101,30 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[1], "show") == 0) { if (argc < 3) { usage(); return 4; } return cmd_show(argv[2]); }
 
     for (; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--once") ao.samples = 1;
+        else if (a == "--samples") ao.samples = number(arg_value(i, argc, argv));
+        else if (a == "--interval" && mode == "diagnose") ao.interval = std::chrono::milliseconds(number(arg_value(i, argc, argv)));
+        else if (a == "--interval") wo.interval = std::chrono::seconds(number(arg_value(i, argc, argv)));
+        else if (a == "--all-threads") ro.all_threads = true;
+        else if (a == "--stacks") want_stacks = true;
+        else if (a == "--json") json_path = arg_value(i, argc, argv);
+        else if (a == "-q") quiet = true;
+        else if (a == "--core") core_path = arg_value(i, argc, argv);
+        else if (a == "--name") {
+            const std::string n = arg_value(i, argc, argv);
+            pid = pid_by_name(n);
+            if (!pid) { std::fprintf(stderr, "knot: no process named %s\n", n.c_str()); return 4; }
+        }
+        else if (a == "--stall") wo.stall = std::chrono::seconds(number(arg_value(i, argc, argv)));
+        else if (a == "--hot-lock") {   // N or N:S
+            const std::string v = arg_value(i, argc, argv);
+            const auto c = v.find(':');
+            wo.hot_lock_waiters = number(v.substr(0, c));
+            if (c != std::string::npos) wo.hot_lock_for = std::chrono::seconds(number(v.substr(c + 1)));
+        }
+        else if (a == "--probe") wo.probe = arg_value(i, argc, argv);
+        else if (a == "--on-hang") wo.on_hang = arg_value(i, argc, argv);
+        else if (a == "--gcore") wo.gcore = true;
+        else if (a == "--out") wo.out_dir = arg_value(i, argc, argv);
+        else if (a == "--cooldown") wo.cooldown = std::chrono::seconds(number(arg_value(i, argc, argv)));
