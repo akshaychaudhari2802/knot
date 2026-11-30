@@ -155,3 +155,30 @@ int main(int argc, char** argv) {
         if (want_stacks) {
 #ifdef KNOT_TIER2
             try {
+                stacks = make_stack_provider(*src);
+            } catch (const KnotError& e) {
+                std::fprintf(stderr, "knot: stacks unavailable (%s); continuing without them\n", e.what());
+            }
+#else
+            std::fprintf(stderr, "knot: built without libdw, so --stacks is unavailable "
+                                 "(install elfutils-devel / libdw-dev and rebuild). Continuing without stacks.\n");
+#endif
+        }
+        ao.stacks = stacks.get();
+        wo.stacks = stacks.get();
+        if (mode == "watch") return watch(pid, wo);
+
+        SymbolResolver symbols(*src);
+        const Report r = analyze(*src, ao, &symbols);
+        if (quiet) std::printf("%s\n", r.verdict.summary.c_str());
+        else render_text(r, std::cout, ro);
+        if (!json_path.empty()) {
+            std::ofstream f(json_path);
+            render_json(r, f);
+        }
+        return r.verdict.exit_code;
+    } catch (const KnotError& e) {
+        std::fprintf(stderr, "knot: %s\n", e.what());
+        return 4;
+    }
+}
