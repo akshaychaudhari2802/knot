@@ -52,3 +52,17 @@ AccessReport check_access(pid_t pid) {
            << "  Fix:  sudo knot " << p << "\n"
            << "  or, temporarily for everyone:  sudo sysctl kernel.yama.ptrace_scope=0";
     } else if (a.yama_scope >= 2 && !a.have_cap_sys_ptrace) {
+        os << "Yama ptrace_scope=" << a.yama_scope << ": inspection requires CAP_SYS_PTRACE.\n  Fix:  sudo knot " << p;
+    } else if (a.in_container && !a.have_cap_sys_ptrace) {
+        os << "Running in a container without CAP_SYS_PTRACE.\n"
+           << "  Fix:  add the SYS_PTRACE capability to this container (Kubernetes: securityContext.capabilities.add)";
+    } else if (!a.target_dumpable) {
+        os << "Target is non-dumpable (setuid binary, or prctl(PR_SET_DUMPABLE, 0)).\n  Fix:  run knot as root";
+    } else {
+        os << "Access to /proc/" << p << "/mem denied for an unrecognised reason (SELinux or AppArmor?).";
+    }
+    a.explanation = os.str();
+    return a;
+}
+
+}  // namespace knot
