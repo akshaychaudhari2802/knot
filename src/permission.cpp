@@ -25,3 +25,30 @@ bool has_cap(int cap) {
 }
 constexpr int kCapSysPtrace = 19;
 }  // namespace
+
+AccessReport check_access(pid_t pid) {
+    AccessReport a;
+    if (auto y = proc::read_file("/proc/sys/kernel/yama/ptrace_scope")) a.yama_scope = std::atoi(y->c_str());
+    a.have_cap_sys_ptrace = has_cap(kCapSysPtrace);
+    struct stat st{};
+    if (::stat(proc::path(pid, "").c_str(), &st) == 0) a.same_uid = st.st_uid == ::geteuid();
+    // A non-dumpable process (setuid, or prctl(PR_SET_DUMPABLE, 0)) has /proc files owned by root.
+    a.target_dumpable = st.st_uid == 0 ? ::geteuid() == 0 : true;
+    a.in_container = proc::read_file("/.dockerenv").has_value() || proc::read_file("/run/.containerenv").has_value();
+
+    // The real test: can we open /proc/<pid>/mem? (PTRACE_MODE_ATTACH, Yama applies.)
+    const int fd = ::open(proc::path(pid, "mem").c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) { ::close(fd); a.can_read_syscalls = true; return a; }
+    const int err = errno;
+
+    std::ostringstream os;
+    const std::string p = std::to_string(pid);
+    if (err == ENOENT) {
+        os << "No process " << p << ".";
+    } else if (!a.same_uid && !a.have_cap_sys_ptrace) {
+        os << "Process " << p << " belongs to another user.\n  Fix:  sudo knot " << p;
+    } else if (a.yama_scope == 1 && !a.have_cap_sys_ptrace) {
+        os << "Yama ptrace_scope=1: only a process's parent may inspect it (Ubuntu's default).\n"
+           << "  Fix:  sudo knot " << p << "\n"
+           << "  or, temporarily for everyone:  sudo sysctl kernel.yama.ptrace_scope=0";
+    } else if (a.yama_scope >= 2 && !a.have_cap_sys_ptrace) {
