@@ -38,3 +38,30 @@ std::optional<std::string> read_file(const std::string& p, int* errno_out) {
         }
         break;
     }
+    return out;
+}
+
+std::optional<std::string> read_link(const std::string& p) {
+    char buf[4096];
+    const ssize_t n = ::readlink(p.c_str(), buf, sizeof buf - 1);
+    if (n < 0) return std::nullopt;
+    return std::string(buf, static_cast<std::size_t>(n));
+}
+
+std::vector<pid_t> list_numeric_dir(const std::string& dir) {
+    std::vector<pid_t> out;
+    const std::unique_ptr<DIR, int (*)(DIR*)> d(::opendir(dir.c_str()), ::closedir);   // closed even if push_back throws
+    if (!d) return out;
+    while (dirent* e = ::readdir(d.get())) {
+        char* end = nullptr;
+        const long v = std::strtol(e->d_name, &end, 10);
+        if (end != e->d_name && *end == '\0') out.push_back(static_cast<pid_t>(v));
+    }
+    return out;
+}
+
+std::optional<Stat> parse_stat(const std::string& c) {
+    const auto open = c.find('(');
+    const auto close = c.rfind(')');   // LAST ')': a thread may be named "a) b"
+    if (open == std::string::npos || close == std::string::npos || close < open) return std::nullopt;
+    if (close + 2 > c.size()) return std::nullopt;   // truncated read: substr(close + 2) would throw
