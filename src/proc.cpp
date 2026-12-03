@@ -65,3 +65,30 @@ std::optional<Stat> parse_stat(const std::string& c) {
     const auto close = c.rfind(')');   // LAST ')': a thread may be named "a) b"
     if (open == std::string::npos || close == std::string::npos || close < open) return std::nullopt;
     if (close + 2 > c.size()) return std::nullopt;   // truncated read: substr(close + 2) would throw
+    Stat s;
+    s.comm = c.substr(open + 1, close - open - 1);
+
+    // Tokens after ") " start at field 3 (state), so field k is tokens[k - 3].
+    std::istringstream in(c.substr(close + 2));
+    std::vector<std::string> t;
+    for (std::string tok; in >> tok;) t.push_back(tok);
+    if (t.size() < 39) return std::nullopt;
+    s.state = t[0].empty() ? '?' : t[0][0];
+    s.utime = std::strtoull(t[14 - 3].c_str(), nullptr, 10);
+    s.stime = std::strtoull(t[15 - 3].c_str(), nullptr, 10);
+    s.starttime = std::strtoull(t[22 - 3].c_str(), nullptr, 10);
+    s.rt_priority = std::atoi(t[40 - 3].c_str());
+    s.policy = std::atoi(t[41 - 3].c_str());
+    return s;
+}
+
+std::string trim(std::string s) {
+    const auto b = s.find_first_not_of(" \t\n");
+    if (b == std::string::npos) return {};
+    const auto e = s.find_last_not_of(" \t\n");
+    return s.substr(b, e - b + 1);
+}
+
+std::optional<std::string> status_field(const std::string& status, const std::string& key) {
+    const std::string needle = key + ":";
+    std::size_t pos = 0;
