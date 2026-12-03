@@ -92,3 +92,19 @@ std::string trim(std::string s) {
 std::optional<std::string> status_field(const std::string& status, const std::string& key) {
     const std::string needle = key + ":";
     std::size_t pos = 0;
+    while (pos < status.size()) {
+        const auto eol = status.find('\n', pos);
+        const auto line = status.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+        if (line.compare(0, needle.size(), needle) == 0) return trim(line.substr(needle.size()));
+        if (eol == std::string::npos) break;
+        pos = eol + 1;
+    }
+    return std::nullopt;
+}
+
+long clock_ticks_per_second() {
+    static const long hz = ::sysconf(_SC_CLK_TCK);
+    return hz > 0 ? hz : 100;
+}
+
+}  // namespace knot::proc
