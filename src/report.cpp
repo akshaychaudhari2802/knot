@@ -36,3 +36,30 @@ std::string group_names(const Report& r, const std::vector<pid_t>& tids) {
         first = false;
         os << n << " x " << pool << (n > 1 ? "-*" : "");
     }
+    return os.str();
+}
+
+void wrap(std::ostream& os, const std::string& text, const char* indent, std::size_t width = 74) {
+    std::istringstream in(text);
+    std::string word, line;
+    while (in >> word) {
+        if (!line.empty() && line.size() + 1 + word.size() > width) { os << indent << line << "\n"; line.clear(); }
+        line += (line.empty() ? "" : " ") + word;
+    }
+    if (!line.empty()) os << indent << line << "\n";
+}
+
+void verdict_box(std::ostream& os, const std::string& s) {
+    const std::size_t w = std::max<std::size_t>(s.size() + 4, 60);
+    os << "+" << std::string(w, '-') << "+\n"
+       << "|  " << s << std::string(w - s.size() - 2, ' ') << "|\n"
+       << "+" << std::string(w, '-') << "+\n\n";
+}
+
+void cause_and_fix(std::ostream& os, const Finding& f) {
+    if (!f.likely_cause.empty()) wrap(os, f.likely_cause, "    ");
+    if (!f.fix_hint.empty()) wrap(os, "Fix: " + f.fix_hint, "    ");
+}
+
+}  // namespace
+
