@@ -63,3 +63,30 @@ void cause_and_fix(std::ostream& os, const Finding& f) {
 
 }  // namespace
 
+// std::function / std::thread / std::invoke frames: true, but they carry no
+// information for a reader. Hidden in text; the JSON bundle keeps everything.
+static bool is_plumbing(const Frame& f) {
+    static const char* const prefixes[] = {
+        "std::__invoke", "void std::__invoke", "std::_Function_handler", "std::function<",
+        "std::enable_if<is_invocable", "std::thread::_Invoker", "void std::thread::_Invoker",
+        "std::thread::_State_impl"};
+    if (f.function.empty()) return f.module.rfind("libstdc++", 0) == 0;
+    for (const char* p : prefixes)
+        if (f.function.rfind(p, 0) == 0) return true;
+    return false;
+}
+
+// Identical stacks printed once: 200 threads parked in 3 places = 3 stacks.
+static void render_stacks(const Report& r, std::ostream& os) {
+    const auto groups = group_identical(r.stacks);
+    os << "STACKS   " << r.stacks.size() << " threads, " << groups.size() << " distinct (identical stacks printed once)\n";
+    for (const auto& g : groups) {
+        std::set<std::string> keys;
+        for (pid_t t : g.tids) if (const auto* ts = r.thread(t)) keys.insert(pool_key(ts->name));
+        os << "  ";
+        if (g.tids.size() > 1 && keys.size() == 1 && !r.from_core) {
+            os << g.tids.size() << " x " << *keys.begin() << "-*";
+        } else {
+            for (std::size_t i = 0; i < g.tids.size() && i < 6; ++i) os << (i ? ", " : "") << tname(r, g.tids[i]);
+            if (g.tids.size() > 6) os << " +" << g.tids.size() - 6 << " more";
+        }
