@@ -90,3 +90,30 @@ static void render_stacks(const Report& r, std::ostream& os) {
             for (std::size_t i = 0; i < g.tids.size() && i < 6; ++i) os << (i ? ", " : "") << tname(r, g.tids[i]);
             if (g.tids.size() > 6) os << " +" << g.tids.size() - 6 << " more";
         }
+        os << "\n";
+        // Original frame numbers are kept, so a gap (#6 -> #11) shows where frames were hidden.
+        std::size_t printed = 0;
+        for (std::size_t i = 0; i < g.stack.size(); ++i) {
+            if (is_plumbing(g.stack[i])) continue;
+            if (printed == 14) { os << "      ... " << g.stack.size() - i << " more frames\n"; break; }
+            os << "      #" << std::left << std::setw(3) << i << std::right << g.stack[i].label() << "\n";
+            ++printed;
+        }
+    }
+    os << "  (std::function / std::thread plumbing frames hidden; the --json bundle has full stacks)\n";
+    if (!r.stacks_note.empty()) os << "  (some stacks unavailable: " << r.stacks_note << ")\n";
+}
+
+void render_text(const Report& r, std::ostream& os, const RenderOptions& opt) {
+    os << "Knot - pid " << r.snap.pid << " (" << r.snap.process_name << ")   " << r.snap.threads.size() << " threads";
+    if (r.snap.in_container) os << "   container: yes";
+    if (r.samples > 1) os << "   " << r.samples << " samples over " << std::fixed << std::setprecision(1) << r.window_s << " s";
+    os << "\n\n";
+    verdict_box(os, r.verdict.summary);
+
+    for (const auto& f : r.findings) {
+        switch (f.type) {
+            case FindingType::Deadlock: {
+                os << "DEADLOCK CYCLE\n";
+                for (std::size_t i = 0; i < f.threads.size(); ++i) {
+                    const pid_t t = f.threads[i];
