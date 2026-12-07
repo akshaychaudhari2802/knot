@@ -117,3 +117,30 @@ void render_text(const Report& r, std::ostream& os, const RenderOptions& opt) {
                 os << "DEADLOCK CYCLE\n";
                 for (std::size_t i = 0; i < f.threads.size(); ++i) {
                     const pid_t t = f.threads[i];
+                    const pid_t next = f.threads[(i + 1) % f.threads.size()];
+                    std::string wants;
+                    for (const auto& e : r.graph.out(t))
+                        if (e.holder == next)
+                            for (const auto& l : r.locks) if (l.lock.addr == e.lock_addr) wants = l.label();
+                    os << "  " << std::left << std::setw(28) << tname(r, t) << " wants " << wants
+                       << "   held by T" << next << "\n";
+                }
+                os << "  Cycle: ";
+                for (pid_t t : f.threads) os << "T" << t << " -> ";
+                os << "T" << f.threads.front() << "\n";
+                if (!f.behind.empty())
+                    os << "  Also stuck behind it: " << f.behind.size() << " thread(s) (" << group_names(r, f.behind) << ")\n";
+                cause_and_fix(os, f);
+                os << "\n";
+                break;
+            }
+            case FindingType::SelfDeadlock: {
+                const LockInfo& l = r.locks[static_cast<std::size_t>(f.locks.front())];
+                os << "SELF-DEADLOCK\n  " << tname(r, f.threads[0]) << " waits for " << l.label()
+                   << ", which it already holds (mutex kind 0x" << std::hex << l.lock.kind_flags << std::dec << ")\n";
+                cause_and_fix(os, f);
+                os << "\n";
+                break;
+            }
+            case FindingType::Orphaned: {
+                const LockInfo& l = r.locks[static_cast<std::size_t>(f.locks.front())];
