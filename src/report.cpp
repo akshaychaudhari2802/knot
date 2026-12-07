@@ -144,3 +144,30 @@ void render_text(const Report& r, std::ostream& os, const RenderOptions& opt) {
             }
             case FindingType::Orphaned: {
                 const LockInfo& l = r.locks[static_cast<std::size_t>(f.locks.front())];
+                os << "ORPHANED LOCK   " << l.label() << "\n"
+                   << "  Owner TID " << l.lock.owner_ns_tid << " no longer exists. " << f.threads.size()
+                   << " thread(s) wait on a lock that will never be released: " << group_names(r, f.threads) << "\n";
+                cause_and_fix(os, f);
+                os << "\n";
+                break;
+            }
+            case FindingType::CrossProcess: {
+                const LockInfo& l = r.locks[static_cast<std::size_t>(f.locks.front())];
+                os << "CROSS-PROCESS LOCK   " << l.label() << "\n  held by thread " << l.owner.host_tid << " \""
+                   << l.owner.other_thread << "\" of process " << l.owner.other_pid << " (" << l.owner.other_name << "); "
+                   << f.threads.size() << " waiter(s) here\n";
+                cause_and_fix(os, f);
+                os << "\n";
+                break;
+            }
+            case FindingType::Chain: {
+                os << (f.persistent ? "ROOT CAUSE\n" : "WAITING ON ONE THREAD\n");
+                std::string holds;
+                for (int li : f.sink_holds) holds += (holds.empty() ? "" : ", ") + r.locks[static_cast<std::size_t>(li)].label();
+                os << "  " << tname(r, f.sink) << (holds.empty() ? "" : "  holds  " + holds) << "\n"
+                   << "      " << f.sink_state << "\n";
+                if (r.no_wakeups.count(f.sink)) os << "      no wake-ups across " << r.samples << " samples ("
+                                                   << std::fixed << std::setprecision(1) << r.window_s << " s)\n";
+                os << "  Waiting behind it: " << f.threads.size() << " thread(s) (" << group_names(r, f.threads)
+                   << ")" << (f.depth > 1 ? ", chain depth " + std::to_string(f.depth) : "") << "\n";
+                cause_and_fix(os, f);
