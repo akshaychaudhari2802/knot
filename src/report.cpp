@@ -171,3 +171,30 @@ void render_text(const Report& r, std::ostream& os, const RenderOptions& opt) {
                 os << "  Waiting behind it: " << f.threads.size() << " thread(s) (" << group_names(r, f.threads)
                    << ")" << (f.depth > 1 ? ", chain depth " + std::to_string(f.depth) : "") << "\n";
                 cause_and_fix(os, f);
+                os << "\n";
+                break;
+            }
+            case FindingType::PriorityInversion: {
+                const ThreadSnap* w = r.thread(f.threads[0]);
+                const ThreadSnap* h = r.thread(f.threads[1]);
+                const LockInfo& l = r.locks[static_cast<std::size_t>(f.locks.front())];
+                auto pol = [](int p) { return p == 1 ? "SCHED_FIFO" : p == 2 ? "SCHED_RR" : "SCHED_OTHER"; };
+                os << "PRIORITY INVERSION\n  " << tname(r, f.threads[0]) << " (" << pol(w ? w->policy : 0) << " "
+                   << (w ? w->rt_priority : 0) << ") waits on " << l.label() << ", held by " << tname(r, f.threads[1])
+                   << " (" << pol(h ? h->policy : 0) << "). Not priority-inheriting.\n";
+                cause_and_fix(os, f);
+                os << "\n";
+                break;
+            }
+            case FindingType::PoolExhausted:
+                os << "POOL EXHAUSTED   " << f.pool << "-*  " << static_cast<int>(f.value) << "/"
+                   << static_cast<int>(f.value) << " threads blocked on locks\n";
+                cause_and_fix(os, f);
+                os << "\n";
+                break;
+            case FindingType::HotLock:
+            case FindingType::Busy:
+            case FindingType::Livelock:
+                break;   // rendered in their own tables below
+        }
+    }
