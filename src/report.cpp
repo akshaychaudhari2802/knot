@@ -198,3 +198,30 @@ void render_text(const Report& r, std::ostream& os, const RenderOptions& opt) {
                 break;   // rendered in their own tables below
         }
     }
+
+    if (!r.hot_locks.empty()) {
+        os << "HOT LOCKS (" << r.samples << " samples)\n"
+           << "  " << std::left << std::setw(34) << "lock" << std::right << std::setw(12) << "avg waiters"
+           << std::setw(6) << "max" << std::setw(12) << "contended" << "\n";
+        for (const auto& h : r.hot_locks)
+            os << "  " << std::left << std::setw(34) << r.locks[static_cast<std::size_t>(h.lock)].label() << std::right
+               << std::setw(12) << std::fixed << std::setprecision(1) << h.avg_waiters << std::setw(6) << h.max_waiters
+               << std::setw(9) << h.contended_samples << "/" << r.samples << "\n";
+        for (const auto& f : r.findings) if (f.type == FindingType::HotLock) cause_and_fix(os, f);
+        os << "\n";
+    }
+    for (const auto& f : r.findings)
+        if (f.type == FindingType::Busy)
+            os << "BUSY   " << tname(r, f.threads[0]) << " at " << static_cast<int>(f.value + 0.5) << "% CPU in every sample\n";
+    for (const auto& f : r.findings)
+        if (f.type == FindingType::Livelock) {
+            os << "LIVELOCK?   " << tname(r, f.threads[0]) << " at " << static_cast<int>(f.value + 0.5)
+               << "% CPU, same function on top in every sample:\n      " << f.sink_state << "\n";
+            cause_and_fix(os, f);
+            os << "\n";
+        }
+
+    // Pools and everything else, collapsed.
+    if (!r.pools.empty()) {
+        os << "THREADS BY POOL\n";
+        for (const auto& p : r.pools) {
