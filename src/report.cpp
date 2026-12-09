@@ -225,3 +225,30 @@ void render_text(const Report& r, std::ostream& os, const RenderOptions& opt) {
     if (!r.pools.empty()) {
         os << "THREADS BY POOL\n";
         for (const auto& p : r.pools) {
+            os << "  " << std::left << std::setw(16) << (p.name + "-*") << std::right << std::setw(3) << p.total << " threads   ";
+            if (p.lock_blocked) os << p.lock_blocked << " blocked on locks  ";
+            if (p.idle) os << p.idle << " idle  ";
+            if (p.busy) os << p.busy << " running";
+            os << "\n";
+        }
+    }
+    std::set<std::string> pooled;
+    for (const auto& p : r.pools) pooled.insert(p.name);
+    os << "OTHER THREADS\n";
+    for (std::size_t i = 0; i < r.snap.threads.size(); ++i) {
+        const auto& t = r.snap.threads[i];
+        if (!opt.all_threads && pooled.count(pool_key(t.name))) continue;
+        const auto& ti = r.threads[i];
+        os << "  " << std::left << std::setw(28) << tname(r, t.tid) << " ";
+        if (ti.lock >= 0) os << "waits on " << r.locks[static_cast<std::size_t>(ti.lock)].label();
+        else if (ti.condvar_or_unknown_futex) os << "futex wait (condition variable or similar: not a lock)";
+        else if (ti.why.kind == Wait::EventLoopIdle) os << "idle in " << syscall_name(ti.why.nr) << " (normal)";
+        else if (ti.why.kind == Wait::Running) os << "running";
+        else if (ti.why.kind == Wait::Unknown) os << "state " << t.state;
+        else os << to_string(ti.why.kind) << " in " << syscall_name(ti.why.nr);
+        if (auto it = r.cpu_pct.find(t.tid); it != r.cpu_pct.end() && it->second >= 1.0)
+            os << "   " << static_cast<int>(it->second + 0.5) << "% CPU";
+        os << "\n";
+    }
+    if (!r.stacks.empty()) render_stacks(r, os);
+    if (r.from_core)
