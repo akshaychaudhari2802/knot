@@ -252,3 +252,30 @@ void render_text(const Report& r, std::ostream& os, const RenderOptions& opt) {
     }
     if (!r.stacks.empty()) render_stacks(r, os);
     if (r.from_core)
+        os << "\nVerdict from core file in " << r.elapsed.count() / 1000 << " ms (post-mortem: thread names are not stored in cores).\n";
+    else if (r.stacks.empty())
+        os << "\nVerdict from /proc in " << r.elapsed.count() / 1000 << " ms"
+           << (r.samples > 1 ? " (incl. sampling)" : "") << ", without stopping the process.\n";
+    else   // --stacks: be exact about the one intrusive thing Knot did
+        os << "\nVerdict from /proc in " << r.elapsed.count() / 1000 << " ms. Stacks: each thread paused at most "
+           << std::fixed << std::setprecision(1) << r.max_pause_ms << " ms, one thread at a time.\n";
+}
+
+std::string json_escape(const std::string& s) {
+    std::string out;
+    for (char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof buf, "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += c;
+                }
+        }
+    }
