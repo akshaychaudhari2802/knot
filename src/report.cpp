@@ -306,3 +306,30 @@ void render_json(const Report& r, std::ostream& os) {
     os << "  ],\n  \"locks\": [\n";
     for (std::size_t i = 0; i < r.locks.size(); ++i) {
         const auto& l = r.locks[i];
+        os << "    {\"index\": " << i << ", \"addr\": \"0x" << std::hex << l.lock.addr << std::dec << "\", \"name\": " << q(l.name)
+           << ", \"location\": " << q(l.location) << ", \"kind\": "
+           << q(l.lock.kind == LockKind::Mutex ? "mutex" : "rwlock-write")
+           << ", \"owner_ns_tid\": " << l.lock.owner_ns_tid << ", \"owner\": " << q(to_string(l.owner.status))
+           << ", \"owner_tid\": " << l.owner.host_tid << ", \"flags\": " << l.lock.kind_flags
+           << ", \"waiters\": " << tids(l.waiters) << "}" << (i + 1 < r.locks.size() ? ",\n" : "\n");
+    }
+    os << "  ],\n  \"findings\": [\n";
+    for (std::size_t i = 0; i < r.findings.size(); ++i) {
+        const auto& f = r.findings[i];
+        std::string locks = "[";
+        for (std::size_t k = 0; k < f.locks.size(); ++k) locks += (k ? "," : "") + std::to_string(f.locks[k]);
+        locks += "]";
+        os << "    {\"type\": " << q(to_string(f.type)) << ", \"threads\": " << tids(f.threads) << ", \"locks\": " << locks
+           << ", \"sink\": " << f.sink << ", \"sink_state\": " << q(f.sink_state) << ", \"behind\": " << tids(f.behind)
+           << ", \"persistent\": " << (f.persistent ? "true" : "false") << ", \"likely_cause\": " << q(f.likely_cause)
+           << ", \"fix_hint\": " << q(f.fix_hint) << "}" << (i + 1 < r.findings.size() ? ",\n" : "\n");
+    }
+    // Identical stacks stored ONCE with the list of threads that share them: 200
+    // idle workers are one entry, not 200 (first version: 789 KB for 201 threads,
+    // over the 100 KB bundle budget; grouped: a few KB).
+    os << "  ],\n  \"stack_groups\": [\n";
+    const auto groups = group_identical(r.stacks);
+    for (std::size_t g = 0; g < groups.size(); ++g) {
+        os << "    {\"tids\": " << tids(groups[g].tids) << ", \"frames\": [";
+        const Stack& st = groups[g].stack;
+        for (std::size_t k = 0; k < st.size(); ++k) {
