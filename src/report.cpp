@@ -279,3 +279,30 @@ std::string json_escape(const std::string& s) {
                 }
         }
     }
+    return out;
+}
+
+void render_json(const Report& r, std::ostream& os) {
+    auto q = [](const std::string& s) { return "\"" + json_escape(s) + "\""; };
+    auto tids = [](const std::vector<pid_t>& v) {
+        std::string s = "[";
+        for (std::size_t i = 0; i < v.size(); ++i) s += (i ? "," : "") + std::to_string(v[i]);
+        return s + "]";
+    };
+    os << "{\n  \"knot_version\": \"2.1\",\n"
+       << "  \"target\": {\"pid\": " << r.snap.pid << ", \"name\": " << q(r.snap.process_name)
+       << ", \"threads\": " << r.snap.threads.size() << ", \"container\": " << (r.snap.in_container ? "true" : "false") << "},\n"
+       << "  \"samples\": " << r.samples << ",\n"
+       << "  \"verdict\": {\"kind\": " << q(to_string(r.verdict.kind)) << ", \"summary\": " << q(r.verdict.summary)
+       << ", \"exit_code\": " << r.verdict.exit_code << "},\n  \"threads\": [\n";
+    for (std::size_t i = 0; i < r.snap.threads.size(); ++i) {
+        const auto& t = r.snap.threads[i];
+        const auto& ti = r.threads[i];
+        os << "    {\"tid\": " << t.tid << ", \"ns_tid\": " << t.ns_tid << ", \"name\": " << q(t.name)
+           << ", \"state\": \"" << t.state << "\", \"wait\": " << q(to_string(ti.why.kind))
+           << ", \"syscall\": " << q(t.sc.running ? "running" : syscall_name(t.sc.nr)) << ", \"lock\": " << ti.lock << "}"
+           << (i + 1 < r.snap.threads.size() ? ",\n" : "\n");
+    }
+    os << "  ],\n  \"locks\": [\n";
+    for (std::size_t i = 0; i < r.locks.size(); ++i) {
+        const auto& l = r.locks[i];
