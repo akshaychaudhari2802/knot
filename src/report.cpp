@@ -333,3 +333,15 @@ void render_json(const Report& r, std::ostream& os) {
         os << "    {\"tids\": " << tids(groups[g].tids) << ", \"frames\": [";
         const Stack& st = groups[g].stack;
         for (std::size_t k = 0; k < st.size(); ++k) {
+            const auto& f = st[k];
+            os << (k ? ", " : "") << "{\"pc\": \"0x" << std::hex << f.pc << std::dec << "\", \"function\": " << q(f.function)
+               << ", \"file\": " << q(f.file) << ", \"line\": " << f.line << ", \"module\": " << q(f.module) << "}";
+        }
+        os << "]}" << (g + 1 < groups.size() ? ",\n" : "\n");
+    }
+    std::ostringstream text;
+    render_text(r, text);
+    os << "  ],\n  \"report_text\": " << q(text.str()) << "\n}\n";
+}
+
+}  // namespace knot
