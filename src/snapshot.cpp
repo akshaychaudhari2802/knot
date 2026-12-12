@@ -67,3 +67,30 @@ Snapshot take_snapshot(pid_t pid) {
 
         ThreadSnap t;
         t.tid = tid;
+        t.name = st->comm;
+        t.state = st->state;
+        t.policy = st->policy;
+        t.rt_priority = st->rt_priority;
+        t.cpu_ticks = st->utime + st->stime;
+        t.vol_ctxt = to_u64(proc::status_field(*status, "voluntary_ctxt_switches"));
+        t.nonvol_ctxt = to_u64(proc::status_field(*status, "nonvoluntary_ctxt_switches"));
+
+        // NSpid: "48223\t12" = host TID first, innermost namespace TID last.
+        t.ns_tid = tid;
+        if (auto ns = proc::status_field(*status, "NSpid")) {
+            std::istringstream in(*ns);
+            std::vector<pid_t> ids;
+            for (long v; in >> v;) ids.push_back(static_cast<pid_t>(v));
+            if (!ids.empty()) t.ns_tid = ids.back();
+            if (ids.size() > 1) snap.in_container = true;
+        }
+
+        // /syscall needs PTRACE_MODE_ATTACH (Yama applies). Denied is not fatal:
+        // Knot degrades to states, names and CPU only.
+        int serr = 0;
+        if (auto sc = proc::read_file(proc::task_path(pid, tid, "syscall"), &serr)) {
+            t.sc = parse_syscall_file(*sc);
+        } else if (serr == EACCES || serr == EPERM) {
+            snap.syscalls_denied = true;
+        }
+        snap.ns_to_host[t.ns_tid] = t.tid;
