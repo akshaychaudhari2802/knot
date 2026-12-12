@@ -40,3 +40,30 @@ SyscallInfo parse_syscall_file(const std::string& content) {
 
 namespace {
 std::uint64_t to_u64(const std::optional<std::string>& v) {
+    return v ? std::strtoull(v->c_str(), nullptr, 10) : 0;
+}
+}  // namespace
+
+Snapshot take_snapshot(pid_t pid) {
+    Snapshot snap;
+    snap.pid = pid;
+    snap.taken_at = std::chrono::steady_clock::now();
+
+    int err = 0;
+    auto comm = proc::read_file(proc::path(pid, "comm"), &err);
+    if (!comm) {
+        if (err == EACCES || err == EPERM)
+            throw KnotError(ErrorKind::PermissionDenied, "cannot read /proc/" + std::to_string(pid));
+        throw KnotError(ErrorKind::NoSuchProcess, "no process " + std::to_string(pid));
+    }
+    snap.process_name = proc::trim(*comm);
+
+    for (pid_t tid : proc::list_numeric_dir(proc::path(pid, "task"))) {
+        auto stat_c = proc::read_file(proc::task_path(pid, tid, "stat"));
+        auto status = proc::read_file(proc::task_path(pid, tid, "status"));
+        if (!stat_c || !status) continue;   // thread exited while we looked: normal
+        auto st = proc::parse_stat(*stat_c);
+        if (!st) continue;
+
+        ThreadSnap t;
+        t.tid = tid;
