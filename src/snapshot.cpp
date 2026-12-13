@@ -94,3 +94,11 @@ Snapshot take_snapshot(pid_t pid) {
             snap.syscalls_denied = true;
         }
         snap.ns_to_host[t.ns_tid] = t.tid;
+        snap.threads.push_back(std::move(t));
+    }
+    if (snap.threads.empty())
+        throw KnotError(ErrorKind::NoSuchProcess, "process " + std::to_string(pid) + " has no readable threads");
+    return snap;
+}
+
+}  // namespace knot
