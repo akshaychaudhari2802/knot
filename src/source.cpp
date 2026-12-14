@@ -71,3 +71,30 @@ std::vector<Mapping> parse_maps(const std::string& content) {
 }
 
 // ---------------------------------------------------------------- core ----
+namespace {
+bool pread_all(int fd, void* out, std::size_t len, std::uint64_t off) {
+    return ::pread(fd, out, len, static_cast<off_t>(off)) == static_cast<ssize_t>(len);
+}
+std::size_t align4(std::size_t n) { return (n + 3) & ~std::size_t{3}; }
+}  // namespace
+
+CoreFile::CoreFile(const std::string& core_path) : path_(core_path), fd_(::open(core_path.c_str(), O_RDONLY | O_CLOEXEC)) {
+    if (!fd_) throw KnotError(ErrorKind::BadCore, "cannot open " + core_path);
+
+    Elf64_Ehdr eh{};
+    if (!pread_all(fd_.get(), &eh, sizeof eh, 0) || std::memcmp(eh.e_ident, ELFMAG, SELFMAG) != 0 ||
+        eh.e_ident[EI_CLASS] != ELFCLASS64 || eh.e_type != ET_CORE || eh.e_machine != EM_X86_64)
+        throw KnotError(ErrorKind::BadCore, core_path + " is not an x86-64 ELF core file");
+
+    snap_.taken_at = std::chrono::steady_clock::now();
+    for (int i = 0; i < eh.e_phnum; ++i) {
+        Elf64_Phdr ph{};
+        if (!pread_all(fd_.get(), &ph, sizeof ph, eh.e_phoff + static_cast<std::uint64_t>(i) * eh.e_phentsize))
+            throw KnotError(ErrorKind::BadCore, "truncated program headers");
+        if (ph.p_type == PT_LOAD) {
+            segments_.push_back({ph.p_vaddr, ph.p_memsz, ph.p_filesz, ph.p_offset});
+            continue;
+        }
+        if (ph.p_type != PT_NOTE) continue;
+
+        std::vector<char> notes(ph.p_filesz);
