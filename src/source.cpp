@@ -98,3 +98,30 @@ CoreFile::CoreFile(const std::string& core_path) : path_(core_path), fd_(::open(
         if (ph.p_type != PT_NOTE) continue;
 
         std::vector<char> notes(ph.p_filesz);
+        if (!pread_all(fd_.get(), notes.data(), notes.size(), ph.p_offset)) continue;
+        for (std::size_t off = 0; off + sizeof(Elf64_Nhdr) <= notes.size();) {
+            Elf64_Nhdr nh;
+            std::memcpy(&nh, notes.data() + off, sizeof nh);
+            const char* desc = notes.data() + off + sizeof nh + align4(nh.n_namesz);
+            const std::size_t next = off + sizeof nh + align4(nh.n_namesz) + align4(nh.n_descsz);
+            if (next > notes.size()) break;
+
+            if (nh.n_type == NT_PRSTATUS && nh.n_descsz >= sizeof(prstatus_t)) {
+                // One per thread. orig_rax = syscall number; rdi, rsi, rdx, r10, r8, r9 = args.
+                prstatus_t ps;
+                std::memcpy(&ps, desc, sizeof ps);
+                user_regs_struct regs;
+                std::memcpy(&regs, &ps.pr_reg, sizeof regs);
+                ThreadSnap t;
+                t.tid = t.ns_tid = ps.pr_pid;
+                t.state = 'S';   // a core has no scheduler state; threads in a syscall were blocked
+                t.sc.known = true;
+                t.sc.nr = static_cast<long>(regs.orig_rax);
+                t.sc.args = {regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9};
+                snap_.ns_to_host[t.tid] = t.tid;
+                snap_.threads.push_back(t);
+            } else if (nh.n_type == NT_PRPSINFO && nh.n_descsz >= sizeof(prpsinfo_t)) {
+                prpsinfo_t pi;
+                std::memcpy(&pi, desc, sizeof pi);
+                snap_.pid = pi.pr_pid;
+                snap_.process_name.assign(pi.pr_fname, strnlen(pi.pr_fname, sizeof pi.pr_fname));
