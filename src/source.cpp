@@ -125,3 +125,30 @@ CoreFile::CoreFile(const std::string& core_path) : path_(core_path), fd_(::open(
                 std::memcpy(&pi, desc, sizeof pi);
                 snap_.pid = pi.pr_pid;
                 snap_.process_name.assign(pi.pr_fname, strnlen(pi.pr_fname, sizeof pi.pr_fname));
+            } else if (nh.n_type == NT_FILE) {
+                // count, page_size, then {start, end, file_page_offset} x count, then paths.
+                // Note descriptors are only 4-byte aligned: read u64s with memcpy, never
+                // through a cast pointer (UBSan caught the misaligned loads).
+                auto word = [&](std::uint64_t idx) {
+                    std::uint64_t v;
+                    std::memcpy(&v, desc + idx * 8, sizeof v);
+                    return v;
+                };
+                if (nh.n_descsz < 16) { off = next; continue; }
+                const std::uint64_t count = word(0), page = word(1);
+                if (count > (nh.n_descsz - 16) / 24) { off = next; continue; }   // corrupt count
+                const char* names = desc + 16 + count * 24;
+                const char* const end = desc + nh.n_descsz;
+                for (std::uint64_t k = 0; k < count && names < end; ++k) {
+                    Mapping m;
+                    m.start = word(2 + k * 3);
+                    m.end = word(3 + k * 3);
+                    m.offset = word(4 + k * 3) * page;
+                    m.path.assign(names, strnlen(names, static_cast<std::size_t>(end - names)));
+                    names += m.path.size() + 1;
+                    maps_.push_back(std::move(m));
+                }
+            }
+            off = next;
+        }
+    }
