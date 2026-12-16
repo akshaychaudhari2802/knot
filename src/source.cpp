@@ -152,3 +152,21 @@ CoreFile::CoreFile(const std::string& core_path) : path_(core_path), fd_(::open(
             off = next;
         }
     }
+    // Thread names are NOT in a core (no per-thread comm note): name them by TID.
+    for (auto& t : snap_.threads) t.name = "tid-" + std::to_string(t.tid);
+    if (snap_.threads.empty()) throw KnotError(ErrorKind::BadCore, "core has no thread notes");
+}
+
+bool CoreFile::read_memory(std::uint64_t addr, void* out, std::size_t len) const {
+    for (const auto& s : segments_) {
+        if (addr >= s.vaddr && addr + len <= s.vaddr + s.memsz) {
+            // Pages beyond filesz were not dumped (coredump_filter): reading them
+            // would return bytes of the NEXT segment. Refuse instead of lying.
+            if (addr + len > s.vaddr + s.filesz) return false;
+            return pread_all(fd_.get(), out, len, s.offset + (addr - s.vaddr));
+        }
+    }
+    return false;
+}
+
+}  // namespace knot
