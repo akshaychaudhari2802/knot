@@ -60,3 +60,30 @@ std::unique_ptr<ElfObject> ElfObject::load(const std::string& file_path) {
     }
     if (symtab && symtab->sh_link < eh->e_shnum && in_file(symtab->sh_offset, symtab->sh_size)) {
         const Elf64_Shdr& strtab = sh[symtab->sh_link];
+        const auto* syms = reinterpret_cast<const Elf64_Sym*>(base + symtab->sh_offset);
+        const std::size_t n = symtab->sh_size / sizeof(Elf64_Sym);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (ELF64_ST_TYPE(syms[i].st_info) != STT_OBJECT || syms[i].st_size == 0) continue;
+            if (syms[i].st_name >= strtab.sh_size) continue;
+            const char* nm = reinterpret_cast<const char*>(base + strtab.sh_offset + syms[i].st_name);
+            obj->objects_.push_back({syms[i].st_value, syms[i].st_size, nm});
+        }
+    }
+    ::munmap(map, size);
+    std::sort(obj->objects_.begin(), obj->objects_.end(),
+              [](const Sym& a, const Sym& b) { return a.value < b.value; });
+    return obj;
+}
+
+const ElfObject::Sym* ElfObject::object_at(std::uint64_t vaddr) const {
+    auto it = std::upper_bound(objects_.begin(), objects_.end(), vaddr,
+                               [](std::uint64_t v, const Sym& s) { return v < s.value; });
+    if (it == objects_.begin()) return nullptr;
+    --it;
+    return vaddr < it->value + it->size ? &*it : nullptr;
+}
+
+SymbolResolver::SymbolResolver(const Source& src) : root_(src.file_root()), maps_(src.mappings()) {}
+
+const SymbolResolver::ObjectRange* SymbolResolver::object_for(std::uint64_t addr) {
+    if (!built_) {
