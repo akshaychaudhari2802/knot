@@ -34,3 +34,22 @@ std::vector<StackGroup> group_identical(const std::map<pid_t, Stack>& stacks) {
         key.reserve(st.size());
         for (const auto& f : st) key.push_back(f.pc);
         StackGroup& g = by_pcs[key];
+        if (g.tids.empty()) g.stack = st;
+        g.tids.push_back(tid);   // std::map iteration: TIDs arrive sorted
+    }
+    std::vector<StackGroup> out;
+    out.reserve(by_pcs.size());
+    for (auto& [key, g] : by_pcs) out.push_back(std::move(g));
+    std::sort(out.begin(), out.end(), [](const StackGroup& a, const StackGroup& b) {
+        return a.tids.size() != b.tids.size() ? a.tids.size() > b.tids.size() : a.tids.front() < b.tids.front();
+    });
+    return out;
+}
+
+std::string top_function(const Stack& s) {
+    for (const auto& f : s)
+        if (!f.function.empty()) return f.function;
+    return {};
+}
+
+}  // namespace knot
