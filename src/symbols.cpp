@@ -114,3 +114,30 @@ const SymbolResolver::ObjectRange* SymbolResolver::object_for(std::uint64_t addr
             }
             ranges_.push_back(std::move(r));
         }
+    }
+    for (const auto& r : ranges_)
+        if (addr >= r.lo && addr < r.hi) return &r;
+    return nullptr;
+}
+
+std::optional<SymbolInfo> SymbolResolver::resolve(std::uint64_t addr) {
+    const ObjectRange* r = object_for(addr);
+    if (!r) return std::nullopt;
+    const ElfObject::Sym* s = r->elf->object_at(addr - r->bias);
+    if (!s) return std::nullopt;
+    SymbolInfo info;
+    info.full_name = demangle(s->name);
+    info.name = info.full_name;
+    const std::string anon = "(anonymous namespace)::";
+    for (auto p = info.name.find(anon); p != std::string::npos; p = info.name.find(anon)) info.name.erase(p, anon.size());
+    info.object = r->path.substr(r->path.rfind('/') + 1);
+    info.offset = addr - r->bias - s->value;
+    return info;
+}
+
+std::string SymbolResolver::location(std::uint64_t addr) {
+    std::ostringstream os;
+    if (const ObjectRange* r = object_for(addr)) {
+        os << r->path.substr(r->path.rfind('/') + 1) << "+0x" << std::hex << (addr - r->bias);
+        return os.str();
+    }
