@@ -87,3 +87,30 @@ SymbolResolver::SymbolResolver(const Source& src) : root_(src.file_root()), maps
 
 const SymbolResolver::ObjectRange* SymbolResolver::object_for(std::uint64_t addr) {
     if (!built_) {
+        built_ = true;
+        // One range per file-backed object. Its load bias comes from its lowest
+        // mapping: bias = start - (vaddr of the PT_LOAD containing that file offset).
+        // Its runtime range spans ALL its PT_LOADs incl. memsz, which covers
+        // .bss even where .bss lives in an ANONYMOUS mapping after the file.
+        std::map<std::string, const Mapping*> lowest;
+        for (const auto& m : maps_)
+            if (!m.path.empty() && (!lowest.count(m.path) || m.start < lowest[m.path]->start)) lowest[m.path] = &m;
+        for (const auto& [path, m] : lowest) {
+            auto& slot = cache_[path];
+            if (!slot) slot = ElfObject::load(root_ + path);
+            if (!slot || slot->loads().empty()) continue;
+            const ElfObject::Load* seg = nullptr;
+            for (const auto& l : slot->loads())
+                if ((l.offset & ~0xFFFull) <= m->offset && m->offset < l.offset + std::max<std::uint64_t>(l.filesz, 1)) { seg = &l; break; }
+            if (!seg) seg = &slot->loads().front();
+            ObjectRange r;
+            r.path = path;
+            r.elf = slot.get();
+            r.bias = m->start - ((seg->vaddr & ~0xFFFull) + (m->offset - (seg->offset & ~0xFFFull)));
+            r.lo = ~0ull;
+            for (const auto& l : slot->loads()) {
+                r.lo = std::min(r.lo, l.vaddr + r.bias);
+                r.hi = std::max(r.hi, l.vaddr + l.memsz + r.bias);
+            }
+            ranges_.push_back(std::move(r));
+        }
