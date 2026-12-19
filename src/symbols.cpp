@@ -141,3 +141,21 @@ std::string SymbolResolver::location(std::uint64_t addr) {
         os << r->path.substr(r->path.rfind('/') + 1) << "+0x" << std::hex << (addr - r->bias);
         return os.str();
     }
+    // Not in a loaded ELF object. Say what KIND of memory it is: a lock in a
+    // MAP_SHARED mapping is a process-shared lock, and that is the clue a
+    // reader needs ("heap/anon" there would hide it).
+    for (const auto& m : maps_) {
+        if (addr < m.start || addr >= m.end) continue;
+        if (m.shared) {
+            // MAP_SHARED|MAP_ANONYMOUS shows up as "/dev/zero (deleted)" in maps.
+            const bool anon = m.path.empty() || m.path == "/dev/zero";
+            os << "shared memory " << (anon ? "(anonymous)" : m.path) << " 0x" << std::hex << addr;
+            return os.str();
+        }
+        break;
+    }
+    os << "heap/anon 0x" << std::hex << addr;
+    return os.str();
+}
+
+}  // namespace knot
