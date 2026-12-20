@@ -34,3 +34,30 @@ BlockReason classify(const ThreadSnap& t) {
             } else {
                 r.kind = Wait::Other;
             }
+            return r;
+        }
+        case sys::read: case sys::write: case sys::pread64: case sys::pwrite64:
+        case sys::readv: case sys::writev: case sys::connect: case sys::accept:
+        case sys::accept4: case sys::sendto: case sys::recvfrom: case sys::sendmsg:
+        case sys::recvmsg:
+            r.kind = Wait::FdIo;
+            r.fd = static_cast<int>(t.sc.args[0]);
+            return r;
+        case sys::nanosleep: case sys::clock_nanosleep:
+            r.kind = Wait::Sleep;
+            return r;
+        case sys::epoll_wait: case sys::epoll_pwait: case sys::epoll_pwait2: case sys::poll:
+        case sys::ppoll: case sys::select: case sys::pselect6:
+            r.kind = Wait::EventLoopIdle;
+            return r;
+        default:
+            r.kind = t.sc.nr < 0 ? Wait::Unknown : Wait::Other;
+            return r;
+    }
+}
+
+const char* syscall_name(long nr) {
+    switch (nr) {
+        case sys::read: return "read";           case sys::write: return "write";
+        case sys::poll: return "poll";           case sys::pread64: return "pread64";
+        case sys::pwrite64: return "pwrite64";   case sys::readv: return "readv";
