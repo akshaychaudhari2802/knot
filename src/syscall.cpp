@@ -61,3 +61,30 @@ const char* syscall_name(long nr) {
         case sys::read: return "read";           case sys::write: return "write";
         case sys::poll: return "poll";           case sys::pread64: return "pread64";
         case sys::pwrite64: return "pwrite64";   case sys::readv: return "readv";
+        case sys::writev: return "writev";       case sys::select: return "select";
+        case sys::nanosleep: return "nanosleep"; case sys::connect: return "connect";
+        case sys::accept: return "accept";       case sys::sendto: return "sendto";
+        case sys::recvfrom: return "recvfrom";   case sys::sendmsg: return "sendmsg";
+        case sys::recvmsg: return "recvmsg";     case sys::wait4: return "wait4";
+        case sys::futex: return "futex";         case sys::epoll_wait: return "epoll_wait";
+        case sys::clock_nanosleep: return "clock_nanosleep";
+        case sys::pselect6: return "pselect6";   case sys::ppoll: return "ppoll";
+        case sys::epoll_pwait: return "epoll_pwait"; case sys::accept4: return "accept4";
+        case sys::epoll_pwait2: return "epoll_pwait2";
+        default: {
+            thread_local std::string s;
+            s = "syscall_" + std::to_string(nr);
+            return s.c_str();
+        }
+    }
+}
+
+const char* to_string(Wait w) {
+    switch (w) {
+        case Wait::Running: return "running";
+        case Wait::FutexWait: return "futex wait";
+        case Wait::FdIo: return "I/O";
+        case Wait::Sleep: return "sleeping";
+        case Wait::EventLoopIdle: return "idle (event loop)";
+        case Wait::Other: return "in syscall";
+        case Wait::Unknown: return "unknown";
