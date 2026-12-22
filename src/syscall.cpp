@@ -88,3 +88,8 @@ const char* to_string(Wait w) {
         case Wait::EventLoopIdle: return "idle (event loop)";
         case Wait::Other: return "in syscall";
         case Wait::Unknown: return "unknown";
+    }
+    return "?";
+}
+
+}  // namespace knot
