@@ -74,3 +74,30 @@ std::string timestamp() {
     std::time_t now = std::time(nullptr);
     std::strftime(buf, sizeof buf, "%Y%m%d-%H%M%S", std::localtime(&now));
     return buf;
+}
+}  // namespace
+
+int watch(pid_t pid, const WatchOptions& opt) {
+    using clock = std::chrono::steady_clock;
+    LiveProcess src(pid);
+    SymbolResolver symbols(src);
+
+    // Per-thread history: since when has this thread been lock-blocked on the
+    // same futex with no voluntary context switch? (That is "no progress".)
+    struct Since { std::uint64_t futex = 0, vol = 0; clock::time_point since; };
+    std::map<pid_t, Since> blocked;
+    std::map<std::uint64_t, clock::time_point> hot_since;
+    int probe_fail_streak = 0;
+    clock::time_point cooldown_until{};
+
+    std::fprintf(stderr, "knot watch: pid %d every %llds, stall %llds\n", static_cast<int>(pid),
+                 static_cast<long long>(opt.interval.count()), static_cast<long long>(opt.stall.count()));
+
+    while (alive(pid)) {
+        Report r;
+        try {
+            r = analyze_snapshot(src, src.snapshot(), &symbols);   // Tier 1: zero stops
+        } catch (const KnotError&) {
+            break;   // target exited between checks
+        }
+        const auto now = clock::now();
