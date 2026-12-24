@@ -128,3 +128,30 @@ int watch(pid_t pid, const WatchOptions& opt) {
             // CONTINUOUSLY hot: rebuild the map every poll, so a lock that drops
             // below N waiters, or disappears (0 waiters = not in r.locks at all),
             // starts again from zero. (The first version only erased locks still
+            // present with too few waiters, so a gap kept the old start time.)
+            std::map<std::uint64_t, clock::time_point> still_hot;
+            for (const auto& l : r.locks) {
+                if (static_cast<int>(l.waiters.size()) < opt.hot_lock_waiters) continue;
+                auto it = hot_since.find(l.lock.addr);
+                const auto since = it == hot_since.end() ? now : it->second;
+                still_hot[l.lock.addr] = since;
+                if (reason.empty() && now - since >= opt.hot_lock_for) reason = "hot-lock";
+            }
+            hot_since.swap(still_hot);
+        }
+        if (reason.empty() && !opt.probe.empty()) {
+            probe_fail_streak = run_shell(opt.probe + " >/dev/null 2>&1") == 0 ? 0 : probe_fail_streak + 1;
+            // A failing health check with NO blocked threads is someone else's
+            // problem (network, load balancer): require internal evidence too.
+            if (probe_fail_streak >= opt.probe_failures && !blocked.empty()) reason = "probe";
+        }
+
+        if (!reason.empty() && now >= cooldown_until) {
+            AnalyzeOptions ao;
+            ao.samples = 3;
+            ao.stacks = opt.stacks;   // the only moment watch mode ever stops a thread
+            Report full = analyze(src, ao, &symbols);   // sampled, for the record
+            const std::string base = opt.out_dir + "/knot-" + safe_file_name(r.snap.process_name) + "-" +
+                                     std::to_string(pid) + "-" + timestamp();
+            { std::ofstream f(base + ".txt"); render_text(full, f); }
+            { std::ofstream f(base + ".knot.json"); render_json(full, f); }
