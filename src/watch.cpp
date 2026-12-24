@@ -101,3 +101,30 @@ int watch(pid_t pid, const WatchOptions& opt) {
             break;   // target exited between checks
         }
         const auto now = clock::now();
+
+        // --- update per-thread progress history
+        std::map<pid_t, Since> next;
+        for (std::size_t i = 0; i < r.snap.threads.size(); ++i) {
+            const auto& t = r.snap.threads[i];
+            if (r.threads[i].lock < 0) continue;   // only LOCK-blocked threads can stall (idle ones can't)
+            const auto futex = r.threads[i].why.futex_addr;
+            auto it = blocked.find(t.tid);
+            if (it != blocked.end() && it->second.futex == futex && it->second.vol == t.vol_ctxt)
+                next[t.tid] = it->second;                                 // still stuck since then
+            else
+                next[t.tid] = Since{futex, t.vol_ctxt, now};
+        }
+        blocked.swap(next);
+
+        // --- triggers
+        std::string reason;
+        if (r.verdict.kind == VerdictKind::Deadlock || r.verdict.kind == VerdictKind::SelfDeadlock) reason = "deadlock";
+        else if (r.verdict.kind == VerdictKind::Orphaned) reason = "orphaned-lock";
+        else {
+            for (const auto& [tid, s] : blocked)
+                if (now - s.since >= opt.stall) { reason = "stall"; break; }
+        }
+        if (opt.hot_lock_waiters > 0) {
+            // CONTINUOUSLY hot: rebuild the map every poll, so a lock that drops
+            // below N waiters, or disappears (0 waiters = not in r.locks at all),
+            // starts again from zero. (The first version only erased locks still
