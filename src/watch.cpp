@@ -155,3 +155,22 @@ int watch(pid_t pid, const WatchOptions& opt) {
                                      std::to_string(pid) + "-" + timestamp();
             { std::ofstream f(base + ".txt"); render_text(full, f); }
             { std::ofstream f(base + ".knot.json"); render_json(full, f); }
+            std::fprintf(stderr, "knot watch: FIRED (%s): %s\n  report: %s.txt\n", reason.c_str(),
+                         full.verdict.summary.c_str(), base.c_str());
+            if (opt.gcore) run_argv({"gcore", "-o", base + ".core", std::to_string(pid)});
+            if (!opt.on_hang.empty()) {
+                ::setenv("KNOT_VERDICT", to_string(full.verdict.kind), 1);
+                ::setenv("KNOT_REPORT", (base + ".txt").c_str(), 1);
+                ::setenv("KNOT_PID", std::to_string(pid).c_str(), 1);
+                run_shell(opt.on_hang);
+            }
+            if (opt.once) return 1;
+            cooldown_until = now + opt.cooldown;
+        }
+        std::this_thread::sleep_for(opt.interval);
+    }
+    std::fprintf(stderr, "knot watch: pid %d exited\n", static_cast<int>(pid));
+    return 0;
+}
+
+}  // namespace knot
