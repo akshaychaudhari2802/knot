@@ -25,3 +25,12 @@ void install_detach_handlers();
 class AttachWindow {
 public:
     AttachWindow(pid_t pid, pid_t tid, bool target_was_stopped) noexcept;
+    ~AttachWindow();
+    AttachWindow(const AttachWindow&) = delete;
+    AttachWindow& operator=(const AttachWindow&) = delete;
+};
+
+// True when /proc/<pid>/stat says 'T' (stopped by someone else, e.g. an operator's SIGSTOP).
+bool process_is_stopped(pid_t pid);
+
+}  // namespace knot::tier2
