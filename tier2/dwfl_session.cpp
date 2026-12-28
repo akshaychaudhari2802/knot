@@ -70,3 +70,30 @@ public:
         // Nothing is stopped yet: libdwfl attaches lazily, per thread, inside
         // dwfl_getthread_frames(), and detaches before it returns.
         if (dwfl_linux_proc_attach(s->dwfl_, pid, false) != 0)
+            throw KnotError(ErrorKind::PermissionDenied, "dwfl_linux_proc_attach: " + dwfl_error());
+        tier2::install_detach_handlers();
+        return s;
+    }
+
+    static std::unique_ptr<DwflSession> core(const std::string& core_path) {
+        static char* debuginfo_path = nullptr;
+        // Cores: modules come from the core's NT_FILE note; files are found by build-id.
+        static const Dwfl_Callbacks cbs = {dwfl_build_id_find_elf, dwfl_standard_find_debuginfo, nullptr,
+                                           &debuginfo_path};
+        std::unique_ptr<DwflSession> s(new DwflSession);
+        elf_version(EV_CURRENT);
+        s->core_fd_ = ::open(core_path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (s->core_fd_ < 0) throw KnotError(ErrorKind::BadCore, "cannot open " + core_path);
+        s->core_elf_ = elf_begin(s->core_fd_, ELF_C_READ_MMAP, nullptr);
+        if (!s->core_elf_) throw KnotError(ErrorKind::BadCore, "elf_begin failed on " + core_path);
+        s->dwfl_ = dwfl_begin(&cbs);
+        if (!s->dwfl_) throw KnotError(ErrorKind::Internal, "dwfl_begin: " + dwfl_error());
+        if (dwfl_core_file_report(s->dwfl_, s->core_elf_, nullptr) < 0)
+            throw KnotError(ErrorKind::BadCore, "dwfl_core_file_report: " + dwfl_error());
+        if (dwfl_report_end(s->dwfl_, nullptr, nullptr) != 0)
+            throw KnotError(ErrorKind::Internal, "dwfl_report_end: " + dwfl_error());
+        if (dwfl_core_file_attach(s->dwfl_, s->core_elf_) < 0)
+            throw KnotError(ErrorKind::BadCore, "dwfl_core_file_attach: " + dwfl_error());
+        return s;
+    }
+
