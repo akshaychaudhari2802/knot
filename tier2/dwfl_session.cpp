@@ -97,3 +97,30 @@ public:
         return s;
     }
 
+    ~DwflSession() override {
+        if (dwfl_) dwfl_end(dwfl_);   // before elf_end: dwfl references the core Elf
+        if (core_elf_) elf_end(core_elf_);
+        if (core_fd_ >= 0) ::close(core_fd_);
+        if (live_) g_find_pid.store(0);
+    }
+
+    std::optional<Stack> stack(pid_t tid, int max_frames) override {
+        Ctx ctx{{}, max_frames};
+        int rc;
+        {
+            // The thread is ptrace-stopped ONLY inside this block. Keep it minimal:
+            // collect raw PCs here, symbolize after libdwfl has detached. (First
+            // version symbolized inside the callback: 72.8 ms max pause, over the
+            // 50 ms budget. DWARF line lookup does not need the thread stopped.)
+            const auto t0 = std::chrono::steady_clock::now();
+            tier2::AttachWindow window(pid_, live_ ? tid : 0, was_stopped_);   // Ctrl-C safe from here
+            rc = dwfl_getthread_frames(dwfl_, tid, on_frame, &ctx);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (live_ && ms > max_pause_ms_) max_pause_ms_ = ms;
+        }
+        // rc: 0 = walked to the outermost frame; DWARF_CB_ABORT = we stopped at max_frames;
+        // -1 = the unwinder gave up. Frames gathered before giving up are still true.
+        if (rc == -1) {
+            err_ = dwfl_error();
+            if (ctx.pcs.empty()) return std::nullopt;
+        }
