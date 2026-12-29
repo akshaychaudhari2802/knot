@@ -124,3 +124,30 @@ public:
             err_ = dwfl_error();
             if (ctx.pcs.empty()) return std::nullopt;
         }
+        Stack out;
+        out.reserve(ctx.pcs.size());
+        for (const auto& [pc, activation] : ctx.pcs)
+            // A caller frame's PC is the RETURN address: it points at the instruction
+            // after the call, which can belong to the next source line or even the
+            // next function. Symbolize pc-1 for every frame except the innermost.
+            out.push_back(symbolize(pc, activation ? pc : pc - 1));
+        return out;
+    }
+
+    std::string last_error() const override { return err_; }
+    double max_pause_ms() const override { return max_pause_ms_; }
+
+private:
+    struct Ctx {
+        std::vector<std::pair<Dwarf_Addr, bool>> pcs;   // (pc, is_activation)
+        int max;
+    };
+
+    DwflSession() = default;
+
+    // Runs while the thread is stopped: no allocation beyond the vector, no lookups.
+    static int on_frame(Dwfl_Frame* state, void* arg) {
+        auto* c = static_cast<Ctx*>(arg);
+        Dwarf_Addr pc = 0;
+        bool activation = false;
+        if (!dwfl_frame_pc(state, &pc, &activation)) return DWARF_CB_ABORT;
