@@ -178,3 +178,30 @@ private:
         int lineno = 0;
         if (Dwfl_Line* line = dwfl_module_getsrc(m, lookup)) {
             if (const char* file = dwfl_lineinfo(line, nullptr, &lineno, nullptr, nullptr, nullptr)) {
+                f.file = file;
+                f.line = lineno;
+                return;
+            }
+        }
+        // Fallback: dwfl_module_getsrc finds the compile unit through .debug_aranges,
+        // which Clang does not emit by default (GCC does). Found in testing: the same
+        // Clang-built victim had file:line with -gdwarf-aranges and none without.
+        // Walk the CUs and ask each whether it covers the address.
+        Dwarf_Addr bias = 0;
+        for (Dwarf_Die* cu = dwfl_module_nextcu(m, nullptr, &bias); cu; cu = dwfl_module_nextcu(m, cu, &bias)) {
+            if (dwarf_haspc(cu, lookup - bias) != 1) continue;
+            if (Dwarf_Line* line = dwarf_getsrc_die(cu, lookup - bias)) {
+                if (const char* file = dwarf_linesrc(line, nullptr, nullptr); file && dwarf_lineno(line, &lineno) == 0) {
+                    f.file = file;
+                    f.line = lineno;
+                }
+            }
+            return;
+        }
+    }
+
+    Dwfl* dwfl_ = nullptr;
+    pid_t pid_ = 0;
+    bool live_ = false;
+    bool was_stopped_ = false;
+    int core_fd_ = -1;
