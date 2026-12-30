@@ -151,3 +151,30 @@ private:
         Dwarf_Addr pc = 0;
         bool activation = false;
         if (!dwfl_frame_pc(state, &pc, &activation)) return DWARF_CB_ABORT;
+        c->pcs.emplace_back(pc, activation);
+        return static_cast<int>(c->pcs.size()) >= c->max ? DWARF_CB_ABORT : DWARF_CB_OK;
+    }
+
+    Frame symbolize(Dwarf_Addr pc, Dwarf_Addr lookup) {
+        // 64 idle workers share one stack: symbolize each PC once per session.
+        if (auto it = cache_.find(pc); it != cache_.end()) return it->second;
+        Frame f;
+        f.pc = pc;
+        if (Dwfl_Module* m = dwfl_addrmodule(dwfl_, lookup)) {
+            const char* mainfile = nullptr;
+            if (const char* name = dwfl_module_info(m, nullptr, nullptr, nullptr, nullptr, nullptr, &mainfile, nullptr)) {
+                const std::string n = name;
+                const auto slash = n.find_last_of('/');
+                f.module = slash == std::string::npos ? n : n.substr(slash + 1);
+            }
+            if (const char* sym = dwfl_module_addrname(m, lookup)) f.function = demangle(sym);
+            source_line(m, lookup, f);
+        }
+        cache_.emplace(pc, f);
+        return f;
+    }
+
+    static void source_line(Dwfl_Module* m, Dwarf_Addr lookup, Frame& f) {
+        int lineno = 0;
+        if (Dwfl_Line* line = dwfl_module_getsrc(m, lookup)) {
+            if (const char* file = dwfl_lineinfo(line, nullptr, &lineno, nullptr, nullptr, nullptr)) {
