@@ -1,0 +1,5 @@
+# LeakSanitizer suppressions for knot tests.
+# elfutils 0.190: dwfl_getthread_frames() on a CORE-file Dwfl leaks 16 bytes per
+# unwound thread inside libdw (not freed by dwfl_end). Upstream, bounded, and Knot
+# is a short-lived CLI. Live-process unwinding does not leak.
+leak:libdw.so
