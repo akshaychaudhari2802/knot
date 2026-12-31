@@ -205,3 +205,19 @@ private:
     bool live_ = false;
     bool was_stopped_ = false;
     int core_fd_ = -1;
+    Elf* core_elf_ = nullptr;
+    std::string err_;
+    double max_pause_ms_ = 0;
+    std::unordered_map<Dwarf_Addr, Frame> cache_;
+};
+
+}  // namespace
+
+std::unique_ptr<StackProvider> make_stack_provider(const Source& src) {
+    if (src.is_live()) return DwflSession::live(src.pid());
+    const auto* core = dynamic_cast<const CoreFile*>(&src);
+    if (!core) throw KnotError(ErrorKind::NotSupported, "stacks need a live process or a core file");
+    return DwflSession::core(core->path());
+}
+
+}  // namespace knot
