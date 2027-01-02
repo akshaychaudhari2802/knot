@@ -79,3 +79,30 @@ public:
     pid_t pid() const { return pid_; }
 
 private:
+    pid_t pid_ = -1;
+    int ready_fd_ = -1;
+};
+
+std::string victim_path() { return KNOT_VICTIMS; }   // set by CMake
+
+// Re-analyse until `pred` holds or the deadline passes (victims need a moment to get stuck).
+Report until(pid_t pid, std::function<bool(const Report&)> pred, int samples = 1,
+             std::chrono::milliseconds limit = 5000ms) {
+    LiveProcess src(pid);
+    SymbolResolver sym(src);
+    AnalyzeOptions o;
+    o.samples = samples;
+    o.interval = 300ms;
+    const auto end = std::chrono::steady_clock::now() + limit;
+    Report r;
+    do {
+        r = analyze(src, o, &sym);
+        if (pred(r)) return r;
+        std::this_thread::sleep_for(100ms);
+    } while (std::chrono::steady_clock::now() < end);
+    std::ostringstream os;
+    render_text(r, os);
+    ADD_FAILURE() << "condition never held; last report:\n" << os.str();
+    return r;
+}
+
