@@ -52,3 +52,30 @@ public:
         if (!wait_ready) {
             // Wait for exec() to land: right after fork() /proc/<pid>/exe is still
             // the TEST binary, and a SymbolResolver built then indexes the wrong ELF.
+            // (Found the hard way: the pipeline tests first failed exactly like that.)
+            char want[PATH_MAX], got[PATH_MAX];
+            EXPECT_TRUE(::realpath(argv[0].c_str(), want));
+            const std::string exe = "/proc/" + std::to_string(pid_) + "/exe";
+            for (int i = 0; i < 500; ++i) {
+                const ssize_t n = ::readlink(exe.c_str(), got, sizeof got - 1);
+                if (n > 0 && std::string(got, static_cast<std::size_t>(n)) == want) break;
+                std::this_thread::sleep_for(10ms);
+            }
+            std::this_thread::sleep_for(1s);   // let it start its threads
+            ready_fd_ = p[0];                   // keep open: no SIGPIPE if it prints
+            return;
+        }
+        std::string out;
+        char c;
+        while (::read(p[0], &c, 1) == 1 && c != '\n') out += c;
+        ::close(p[0]);
+        EXPECT_EQ(out.rfind("READY", 0), 0u) << "victim did not start: " << out;
+    }
+    ~Victim() {
+        ::kill(-pid_, SIGKILL);
+        ::waitpid(pid_, nullptr, 0);
+        if (ready_fd_ >= 0) ::close(ready_fd_);
+    }
+    pid_t pid() const { return pid_; }
+
+private:
